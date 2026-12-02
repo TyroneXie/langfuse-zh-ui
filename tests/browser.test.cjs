@@ -199,6 +199,89 @@ test("self-hosted Langfuse navigation, buttons, table headings and accessibility
   await expect(page.locator("#refresh")).toHaveAttribute("aria-label", "刷新");
 });
 
+test("Langfuse 4.86 Scores translates controls and keeps query syntax and user data", { timeout: 15000 }, async (t) => {
+  const queryExample = 'name:helpfulness, name:("Rouge Score" OR confidence), source:EVAL, value:<0.5';
+  const exampleHTML = queryExample.replace('<', '&lt;').replaceAll('"', '&quot;');
+  const { page, setEnabled } = await fixture(t, `
+    <aside id="app-sidebar"><nav><div role="group" aria-labelledby="group-heading">
+      <div id="group-heading"><span>Context management</span></div>
+      <a href="/project/fixture/skills">Skills</a><a href="/project/fixture/evals">Evaluators</a>
+    </div></nav></aside>
+    <main>
+      <nav><a href="/project/fixture/scores">Scores</a><a href="/project/fixture/scores/analytics">Analytics</a></nav>
+      <div role="search" data-testid="search-bar">
+        <div data-testid="search-bar-surface">
+          <div id="query-hint" class="font-mono pointer-events-none" title="Search — e.g. ${exampleHTML}">Search — e.g. ${exampleHTML}</div>
+          <div id="query" role="combobox" aria-label="Search" contenteditable="true">source:EVAL</div>
+        </div>
+        <span id="score-collection-help">Press Enter or Space to edit values. Use Left and Right Arrow to return to the query.</span>
+      </div>
+      <div class="group/controls contents" data-expanded="true">
+        <div class="h-10"><div><button aria-label="Hide filters"></button><span class="font-bold">Filters</span></div></div>
+        <input id="filter-search" aria-label="Search filters" value="Agent">
+      </div>
+      <button id="views" title="My Views"><span title="My Views">My Views</span><span class="bg-input">2</span></button>
+      <button id="saved-view" title="My Views"><span title="My Views">My Views</span></button>
+      <button aria-label="Chart mode: Count"></button><svg id="chart" role="img" aria-label="Count per bucket"></svg>
+      <div role="menu" aria-label="Version and updates">
+        <a role="menuitem" id="releases" href="https://github.com/langfuse/langfuse/releases">Releases</a>
+        <a role="menuitem" id="third-party" href="https://example.test/roadmap">Roadmap</a>
+      </div>
+      <div id="row-height-options"></div>
+      <table><thead><tr><th><button role="checkbox" aria-label="Select all"></button></th>
+        <th>Data Type</th><th>Execution Trace</th><th>Session</th></tr></thead>
+        <tbody id="score-data"><tr><td>Analytics</td><td>First score</td><td>Agent Skill</td></tr></tbody>
+      </table>
+    </main>`, { url: "https://observability.example.test/project/fixture/scores", title: "Scores | Langfuse" });
+  const originalQuery = await page.locator("#query").evaluate(node => node.outerHTML);
+  const originalScoreData = await page.locator("#score-data").evaluate(node => node.outerHTML);
+  await setEnabled(true);
+  await expect(page.locator("#group-heading")).toHaveText("上下文管理");
+  await expect(page.getByRole("link", { name: "Skills" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "数据分析" })).toBeVisible();
+  await expect(page.locator("#query-hint")).toHaveText(`搜索，例如 ${queryExample}`);
+  await expect(page.locator("#query-hint")).toHaveAttribute("title", `搜索，例如 ${queryExample}`);
+  await expect(page.locator("#score-collection-help")).toHaveText("按 Enter 或空格键编辑值，按左右方向键返回查询。");
+  await expect(page.locator("span.font-bold")).toHaveText("筛选条件");
+  await expect(page.locator("#filter-search")).toHaveAttribute("aria-label", "搜索筛选条件");
+  await expect(page.locator("#filter-search")).toHaveValue("Agent");
+  await expect(page.locator("#views")).toHaveAttribute("title", "我的视图");
+  await expect(page.locator("#saved-view")).toHaveText("My Views");
+  await expect(page.locator("#chart")).toHaveAttribute("aria-label", "各区间的评分数量");
+  await expect(page.locator("#releases")).toHaveText("发布记录");
+  await expect(page.locator("#third-party")).toHaveText("Roadmap");
+  await expect(page.getByRole("checkbox", { name: "全选" })).toBeVisible();
+  await expect(page.locator("th")).toHaveText(["", "数据类型", "执行调用链", "会话"]);
+  await page.locator("#row-height-options").evaluate(node => {
+    node.innerHTML = '<div role="menu" aria-label="Row height"><div role="menuitemradio">Small</div></div>';
+  });
+  await expect(page.getByRole("menu", { name: "行高" }).getByRole("menuitemradio")).toHaveText("小");
+  assert.equal(await page.locator("#query").evaluate(node => node.outerHTML), originalQuery);
+  assert.equal(await page.locator("#score-data").evaluate(node => node.outerHTML), originalScoreData);
+
+  await setEnabled(false);
+  await expect(page.locator("#query-hint")).toHaveText(`Search — e.g. ${queryExample}`);
+  await expect(page.locator("#query-hint")).toHaveAttribute("title", `Search — e.g. ${queryExample}`);
+  await expect(page.getByRole("menu", { name: "Row height" }).getByRole("menuitemradio")).toHaveText("Small");
+});
+
+test("Langfuse 4.86 score analytics translates its instructions and leaves other content alone", { timeout: 15000 }, async (t) => {
+  const { page, setEnabled } = await fixture(t, `
+    <main>
+      <button role="combobox">First score</button><button role="combobox">Second score</button>
+      <div><h3>Select a Score</h3><p>Choose one or two scores from the dropdowns above to view analytics</p>
+        <div><p>View distribution and trends over time</p></div>
+      </div>
+      <div id="custom"><h3>My score</h3><p>View distribution and trends over time</p></div>
+    </main>`, { url: "https://observability.example.test/project/fixture/scores/analytics", title: "Scores | Langfuse" });
+  await setEnabled(true);
+  await expect(page.getByRole("heading", { name: "请选择评分指标" })).toBeVisible();
+  await expect(page.getByRole("combobox")).toHaveText(["第一个评分指标", "第二个评分指标"]);
+  await expect(page.getByText("从上方下拉框选择一项或两项评分指标，查看分析结果。", { exact: true })).toBeVisible();
+  await expect(page.getByText("查看分数分布和随时间变化的趋势。", { exact: true })).toBeVisible();
+  await expect(page.locator("#custom p")).toHaveText("View distribution and trends over time");
+});
+
 test("translation and restore never read or write form values", { timeout: 15000 }, async (t) => {
   const { page, setEnabled } = await fixture(t, `
     <nav><button id="settings">Settings</button></nav><form>

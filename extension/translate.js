@@ -9,8 +9,17 @@
   const pending = new Set();
 
   // Translate controls, never scan free-form page text for word replacements.
-  const controls = 'button,label,th,[role="columnheader"],[role="tab"],[role="menuitem"],[data-sidebar="group-label"],h1,h2,h3';
-  const protectedContent = 'script,style,code,pre,[contenteditable]:not([contenteditable="false"]),[translate="no"],[data-no-translate],td,[role="cell"],[role="gridcell"],.cm-editor,.monaco-editor,.prose,.markdown,.react-json-view,.json-view,.font-mono,.whitespace-pre-wrap';
+  const searchPlaceholder = '[data-testid="search-bar-surface"] > div[title].pointer-events-none';
+  const controls = [
+    'button', 'label', 'th', 'h1', 'h2', 'h3',
+    '[role="columnheader"]', '[role="tab"]', '[role="tablist"]', '[role="checkbox"]', '[role="slider"]',
+    '[role="menu"][aria-label]', '[role="menuitem"]', '[role="menuitemradio"]', '[role="menuitemcheckbox"]',
+    '[data-slot="dropdown-menu-label"]', 'svg[role="img"][aria-label$=" per bucket"]',
+    '[data-sidebar="group-label"]', '#app-sidebar nav [role="group"][aria-labelledby] > div[id]',
+    '[class~="group/controls"][data-expanded] .h-10 > div > span.font-bold',
+    '[data-testid="search-bar"] > span[id$="-collection-help"]', searchPlaceholder,
+  ].join(',');
+  const protectedContent = 'script,style,code,pre,[contenteditable]:not([contenteditable="false"]),[translate="no"],[data-no-translate],td,[role="cell"],[role="gridcell"],.cm-editor,.monaco-editor,.prose,.markdown,.react-json-view,.json-view,.whitespace-pre-wrap';
   const excluded = protectedContent + ',textarea,input';
   const headings = new Set([
     "Sign in to your account", "Create an account", "Reset password", "Organizations", "Projects",
@@ -18,7 +27,13 @@
     "Evaluators", "Evaluation", "Dashboards", "Overview", "Settings", "General", "Members",
     "API Keys", "LLM Connections", "Models", "Integrations", "Profile", "Danger Zone", "Home", "Langfuse Home", "Tracing",
   ]);
-  const routes = /^(?:\/(?:setup|auth\/[^/]+)|\/organization\/[^/]+\/(?:setup|settings)(?:\/[^/]+)?|\/project\/[^/]+(?:\/(?:traces|observations|sessions|users|scores|prompts|datasets|experiments|evals|evaluators|dashboards|metrics|alerts|annotation-queues|playground|settings)(?:\/(?:general|members|api-keys|llm-connections|models|integrations))?)?)\/?$/;
+  const routes = /^(?:\/(?:setup|auth\/[^/]+)|\/organization\/[^/]+\/(?:setup|settings)(?:\/[^/]+)?|\/project\/[^/]+(?:\/(?:traces|observations|sessions|users|scores(?:\/analytics)?|prompts|datasets|experiments|evals|evaluators|dashboards|metrics|alerts|annotation-queues|playground|settings)(?:\/(?:general|members|api-keys|llm-connections|models|integrations))?)?)\/?$/;
+  const scoresAnalytics = /^\/project\/[^/]+\/scores\/analytics\/?$/;
+  const analyticsHeadings = ["Select a Score", "No Scores Available", "Error Loading Scores"];
+  const versionLinks = new Set([
+    'https://github.com/langfuse/langfuse/releases', 'https://langfuse.com/changelog',
+    'https://langfuse.com/roadmap', 'https://langfuse.com/pricing-self-host',
+  ]);
 
   function recognized() {
     const appRoute = /^(?:\/$|\/(?:auth|project|organization|setup)(?:\/|$))/.test(location.pathname);
@@ -32,23 +47,44 @@
     return text.slice(0, text.length - text.trimStart().length) + dictionary[key] + text.slice(text.trimEnd().length);
   }
 
+  function isProtected(element, selector) {
+    if (!element || element.closest(selector)) return true;
+    const monospace = element.closest('.font-mono');
+    // The 4.86 search hint is monospace and sits outside the editable query.
+    if (!monospace) return false;
+    return monospace !== element || !element.matches(searchPlaceholder) || Boolean(element.parentElement?.closest('.font-mono'));
+  }
+
+  function isAnalyticsMessage(element) {
+    if (!scoresAnalytics.test(location.pathname) || !element.closest('p')) return false;
+    const heading = element.closest('div:has(> h3)')?.querySelector(':scope > h3')?.textContent.trim();
+    return analyticsHeadings.some(key => key === heading || dictionary[key] === heading);
+  }
+
   function allowed(element, text) {
-    if (!element || element.closest(excluded)) return false;
+    if (isProtected(element, excluded)) return false;
     const anchor = element.closest("a[href]");
     if (anchor) {
       const url = new URL(anchor.href, location.href);
       // Match known navigation/action labels on known routes. Entity links are data.
-      return (url.origin === location.origin && (url.pathname === "/" || routes.test(url.pathname))) ||
+      const isVersionItem = anchor.matches('[role="menuitem"]') &&
+        (versionLinks.has(url.href) || (url.origin === location.origin && url.pathname === '/background-migrations'));
+      return isVersionItem || (url.origin === location.origin && (url.pathname === "/" || routes.test(url.pathname))) ||
         ["Learn more", "Documentation", "Book a call"].includes(text.trim());
     }
     const control = element.closest(controls);
-    if (!control) return false;
+    if (!control) return isAnalyticsMessage(element);
     if (/^H[123]$/.test(control.tagName)) {
+      if (scoresAnalytics.test(location.pathname) && analyticsHeadings.includes(text.trim())) return true;
       // Detail-page headings are often user-created names.
       return headings.has(text.trim()) && !/\/(?:prompts|datasets|traces|observations|sessions|experiments)\/[^/]+/.test(location.pathname);
     }
     // The org/project/account switchers display user-created names.
     if (control.matches('[data-sidebar="menu-button"][aria-haspopup]')) return false;
+    // The count pill distinguishes the default trigger from a named saved view.
+    if (text.trim() === 'My Views' && control.matches('button')) {
+      return Boolean(control.querySelector('span.bg-input'));
+    }
     return true;
   }
 
@@ -62,14 +98,14 @@
     if (!root.isConnected) return;
     const elements = [];
     if (root.nodeType === Node.ELEMENT_NODE) elements.push(root);
-    if (root.querySelectorAll) elements.push(...root.querySelectorAll(controls + ',a[href],input[placeholder]'));
+    if (root.querySelectorAll) elements.push(...root.querySelectorAll(controls + ',a[href],input[placeholder],input[aria-label],textarea[placeholder],textarea[aria-label]'));
     for (const element of elements) {
-      if (element.closest(protectedContent)) continue;
+      if (isProtected(element, protectedContent)) continue;
       for (const attribute of ["aria-label", "title", "placeholder"]) {
         const source = element.getAttribute(attribute);
         if (!source) continue;
-        // Read only placeholder labels, never input values (including passwords).
-        const canTranslate = attribute === "placeholder" && element.matches('input,textarea')
+        // Read only labels and placeholders, never input values (including passwords).
+        const canTranslate = attribute !== "title" && element.matches('input,textarea')
           ? true
           : allowed(element, source);
         const translated = canTranslate && translate(source);
@@ -83,12 +119,12 @@
     if (root.nodeType === Node.TEXT_NODE) nodes.push(root);
     else {
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-        acceptNode: node => node.parentElement?.closest(excluded) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+        acceptNode: node => isProtected(node.parentElement, excluded) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
       });
       while (walker.nextNode()) nodes.push(walker.currentNode);
     }
     for (const node of nodes) {
-      if (node.parentElement?.closest(excluded)) continue;
+      if (isProtected(node.parentElement, excluded)) continue;
       const source = node.nodeValue;
       if (!allowed(node.parentElement, source)) continue;
       const translated = translate(source);
