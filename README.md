@@ -10,7 +10,7 @@
 
 适用于 Chrome、Edge 等支持 Manifest V3 扩展的桌面浏览器。
 
-1. 从 [Releases](https://github.com/zleo-ai/langfuse-zh-ui/releases) 下载 ZIP，解压到一个长期保留的目录。
+1. 将对应版本的 ZIP 安装包解压到一个长期保留的目录。也可以按下方「开发」一节构建安装包。
 2. 打开 `chrome://extensions`（Edge 为 `edge://extensions`），启用「开发者模式」。
 3. 点击「加载已解压的扩展程序」，选择含 `manifest.json` 的目录。
 4. 打开你的 Langfuse 网页，点击浏览器工具栏的扩展按钮，再点「切换为中文」。
@@ -50,7 +50,7 @@ npm run build
 
 也可以用已有 Chrome 运行测试：`CHROME_PATH=/path/to/chrome npm test`。
 
-输出目录为 `dist/langfuse-zh-ui/`，安装包为 `dist/langfuse-zh-ui-0.1.0.zip`。包中只有扩展文件、README 和许可证。
+输出目录为 `dist/langfuse-zh-ui/`。ZIP 安装包以扩展版本命名，格式为 `dist/langfuse-zh-ui-<版本>.zip`。包中只有扩展文件、README 和许可证。
 
 补译请编辑 `extension/dictionary.js`。只添加真实界面文案，避免添加用户提示词或回复样例。修改元素选择范围时，应补充「同样的英文出现在用户数据中仍保持原文」的测试。
 
