@@ -2,9 +2,9 @@
 
 给官方 Langfuse 加一层离线简体中文界面。无需重建 Docker 镜像，也无需迁移数据库。
 
-这是独立社区浏览器扩展，与 Langfuse 官方无隶属关系。首版面向 **Langfuse 4.70.0** 的常用界面，**不是全站完整汉化**。
+**当前翻译基于 Langfuse 4.86.0 的网页界面。** 这是独立社区浏览器扩展，与 Langfuse 官方无隶属关系，具体覆盖范围见下文。
 
-![Langfuse 4.70.0 登录页中文实测](docs/login-zh.png)
+![早期登录页汉化示例（Langfuse 4.70.0）](docs/login-zh.png)
 
 ## 安装
 
@@ -65,7 +65,7 @@ npm run build
 | 方案 | 核查结果 |
 | --- | --- |
 | [leon30083/langfuse-zh](https://github.com/leon30083/langfuse-zh) | 浏览器汉化插件。最后代码推送为 2025-11-28；manifest 有乱码，默认地址规则未覆盖通用登录页，无发布包。 |
-| [yaxzh/langfuse-zh](https://github.com/yaxzh/langfuse-zh) | 原生简体中文社区分支，README 标明基于 4.30.0，提供社区 Docker 镜像。不能把它当作官方 4.70.0 的同版本替换。 |
+| [yaxzh/langfuse-zh](https://github.com/yaxzh/langfuse-zh) | 原生简体中文社区分支，README 标明基于 4.30.0，提供社区 Docker 镜像。 |
 | [Micdiane 的导航汉化分支](https://github.com/Micdiane/langfuse/tree/feat/i18n-navigation-zh-cn) | 2026-10-26 增加导航层中文和语言选择；提交说明明确不覆盖导航之外的界面。 |
 
 本项目从零实现，只参考上述方案的公开说明来比较交付形式，不复制其代码或词典。Langfuse 名称与商标属于原权利人。
