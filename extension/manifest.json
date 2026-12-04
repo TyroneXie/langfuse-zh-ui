@@ -1,8 +1,27 @@
 {
   "manifest_version": 3,
   "name": "Langfuse 中文界面",
-  "version": "0.1.6",
-  "description": "离线翻译 Langfuse 常用界面。点击扩展按钮切换中文与英文。",
-  "permissions": ["activeTab", "scripting"],
+  "version": "0.1.7",
+  "description": "自动离线翻译 Langfuse 常用界面，可随时关闭。",
+  "permissions": ["storage"],
+  "content_scripts": [{
+    "matches": [
+      "*://*/",
+      "*://*/?*",
+      "*://*/project",
+      "*://*/project?*",
+      "*://*/project/*",
+      "*://*/organization",
+      "*://*/organization?*",
+      "*://*/organization/*",
+      "*://*/account/settings*",
+      "*://*/auth/*",
+      "*://*/setup*",
+      "*://*/background-migrations*",
+      "*://*/v4-migration*"
+    ],
+    "js": ["dictionary.js", "translate.js", "auto-translate.js"],
+    "run_at": "document_idle"
+  }],
   "action": { "default_popup": "popup.html", "default_title": "Langfuse 中文界面" }
 }

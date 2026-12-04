@@ -174,7 +174,9 @@
   function recognized() {
     const appRoute = topLevelRoutes.test(location.pathname) || /^(?:\/(?:project|organization)(?:\/|$)|\/account\/settings\/?$)/.test(location.pathname);
     const productTitle = /(?:^|\|\s*)Langfuse\s*$/i.test(document.title.trim());
-    return appRoute && (productTitle || Boolean(document.querySelector('a[href="https://langfuse.com"]')));
+    const productBranding = document.querySelector('link[rel="icon"][href="/icon256.png"]') &&
+      document.querySelector('a[href="https://langfuse.com"]');
+    return appRoute && (productTitle || Boolean(productBranding));
   }
 
   function labelTranslation(label) {
@@ -592,6 +594,7 @@
   });
 
   globalThis.langfuseZhUI = Object.freeze({
+    isRecognized: recognized,
     setEnabled(value) {
       if (value && !recognized()) return false;
       observer.disconnect();

@@ -5,9 +5,8 @@
 // the same browser DOM operations (Text.data, replaceChildren, setAttribute).
 // Run: CHROME_PATH=/path/to/chrome node --test tests/*.test.cjs
 // Negative control: prepend NO_TRANSLATOR=1 to the same command.
-// The popup and injected files are real; only the chrome.tabs/scripting transport
-// is bridged. This does not test browser installation, activeTab permission UI,
-// or the extension's isolated JavaScript world.
+// These fixtures exercise the translator directly. The extension test covers
+// automatic startup and the persisted switch in the browser's extension world.
 const { test, before, after } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -16,11 +15,9 @@ const { createHash } = require("node:crypto");
 const { chromium, expect } = require("@playwright/test");
 
 const extensionDir = path.resolve(__dirname, "../extension");
-const manifest = JSON.parse(fs.readFileSync(path.join(extensionDir, "manifest.json"), "utf8"));
 // Freeze inputs for this run so a concurrent developer edit cannot mix versions.
-const sources = Object.fromEntries([manifest.action.default_popup, "popup.js", "popup.css", "dictionary.js", "translate.js"].map((file) => [file, fs.readFileSync(path.join(extensionDir, file), "utf8")]));
+const sources = Object.fromEntries(["dictionary.js", "translate.js"].map((file) => [file, fs.readFileSync(path.join(extensionDir, file), "utf8")]));
 const noTranslator = process.env.NO_TRANSLATOR === "1";
-const popupOrigin = "https://extension-popup.test";
 let browser;
 
 before(async () => {
@@ -45,20 +42,8 @@ async function fixture(t, body, options = {}) {
   context.setDefaultTimeout(2500);
   const unexpectedRequests = [];
   const errors = [];
-  const injections = [];
   // Every request is either fulfilled from these synthetic fixtures or aborted.
   await context.route("**/*", async (route) => {
-    const requestURL = new URL(route.request().url());
-    if (requestURL.origin === popupOrigin) {
-      const file = requestURL.pathname.slice(1);
-      if ([manifest.action.default_popup, "popup.js", "popup.css"].includes(file)) {
-        await route.fulfill({
-          contentType: file.endsWith(".js") ? "text/javascript" : file.endsWith(".css") ? "text/css" : "text/html",
-          body: sources[file],
-        });
-        return;
-      }
-    }
     if (route.request().url() === url && route.request().isNavigationRequest()) {
       await route.fulfill({ contentType: "text/html", body: html });
       return;
@@ -70,43 +55,8 @@ async function fixture(t, body, options = {}) {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(url);
 
-  async function inject(files) {
-    for (const file of files) {
-      assert.ok(["dictionary.js", "translate.js"].includes(file), `Unexpected injected file: ${file}`);
-      if (noTranslator && file === "translate.js") continue;
-      await page.addScriptTag({ content: sources[file] });
-    }
-  }
-
-  const popup = await context.newPage();
-  popup.on("pageerror", (error) => errors.push(error.message));
-  await popup.exposeFunction("testActiveTab", () => options.noActiveTab ? [] : [{ id: 17, url: page.url() }]);
-  await popup.exposeFunction("testExecuteScript", async (request) => {
-    assert.equal(request.target.tabId, 17);
-    if (options.rejectInjection) throw new Error("Synthetic browser injection denial");
-    injections.push(request.files || "function");
-    if (request.files) {
-      await inject(request.files);
-      return [{ result: undefined }];
-    }
-    // Execute the function supplied by the real popup, not a fake translator.
-    const result = await page.evaluate(({ source, args }) => (0, eval)(`(${source})`)(...args), request);
-    return [{ result }];
-  });
-  await popup.addInitScript(() => {
-    globalThis.chrome = {
-      tabs: { query: () => globalThis.testActiveTab() },
-      scripting: {
-        executeScript: (request) => globalThis.testExecuteScript({
-          target: request.target,
-          files: request.files,
-          source: request.func?.toString(),
-          args: request.args || [],
-        }),
-      },
-    };
-  });
-  await popup.goto(`${popupOrigin}/${manifest.action.default_popup}`);
+  await page.addScriptTag({ content: sources["dictionary.js"] });
+  if (!noTranslator) await page.addScriptTag({ content: sources["translate.js"] });
 
   t.after(async () => {
     await context.close();
@@ -115,51 +65,18 @@ async function fixture(t, body, options = {}) {
   });
 
   async function setEnabled(enabled) {
-    await popup.locator("#status").evaluate((node) => { node.textContent = ""; });
-    await popup.getByRole("button", { name: enabled ? "切换为中文" : "恢复英文", exact: true }).click();
-    await expect(popup.getByRole("status")).not.toHaveText("", { timeout: 3000 });
+    return page.evaluate((value) => globalThis.langfuseZhUI?.setEnabled(value), enabled);
   }
-  return { page, popup, injections, inject, setEnabled };
+  return { page, setEnabled };
 }
 
-test("MV3 popup entry is opt-in and opening it does not translate the page", { timeout: 15000 }, async (t) => {
+test("loading the translator without activation leaves the page in English", { timeout: 15000 }, async (t) => {
   t.diagnostic(`translate.js sha256=${createHash("sha256").update(sources["translate.js"]).digest("hex")}; NO_TRANSLATOR=${noTranslator}`);
-  assert.equal(manifest.manifest_version, 3);
-  assert.ok(manifest.permissions.includes("activeTab"));
-  assert.ok(manifest.permissions.includes("scripting"));
-  assert.ok(!(manifest.content_scripts || []).some((entry) => entry.js?.includes("translate.js")), "Translation must not auto-inject on navigation");
-  const { page, popup, injections, setEnabled } = await fixture(t, '<nav><a id="traces" href="/project/fixture/traces">Traces</a></nav>');
-  assert.deepEqual(injections, []);
-  assert.equal(await page.locator("#traces").textContent(), "Traces");
-  await setEnabled(true);
-  await expect(page.locator("#traces")).toHaveText("调用链");
-  await expect(popup.getByRole("status")).toHaveText("中文已启用。");
-  await page.reload();
-  assert.equal(await page.locator("#traces").textContent(), "Traces", "A new document requires an explicit click again");
-});
-
-test("loading scripts without explicit activation remains inert", { timeout: 15000 }, async (t) => {
-  const { page, inject, setEnabled } = await fixture(t, '<nav><button id="settings">Settings</button></nav>');
-  await inject(["dictionary.js", "translate.js"]);
+  const { page, setEnabled } = await fixture(t, '<nav><button id="settings">Settings</button></nav>');
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 80)));
   assert.equal(await page.locator("#settings").textContent(), "Settings");
   await setEnabled(true);
   await expect(page.locator("#settings")).toHaveText("设置");
-});
-
-test("popup handles a missing active tab and performs no injection", { timeout: 15000 }, async (t) => {
-  const { page, popup, injections, setEnabled } = await fixture(t, '<button id="save">Save</button>', { noActiveTab: true });
-  await setEnabled(true);
-  await expect(popup.getByRole("status")).toHaveText("请先打开 Langfuse 网页。");
-  assert.deepEqual(injections, []);
-  assert.equal(await page.locator("#save").textContent(), "Save");
-});
-
-test("popup reports injection failure without changing the page", { timeout: 15000 }, async (t) => {
-  const { page, popup, setEnabled } = await fixture(t, '<button id="save">Save</button>', { rejectInjection: true });
-  await setEnabled(true);
-  await expect(popup.getByRole("status")).toHaveText("未能翻译。请刷新 Langfuse 页面后重试。");
-  assert.equal(await page.locator("#save").textContent(), "Save");
 });
 
 test("login headings, labels, nested text, buttons and placeholders translate", { timeout: 15000 }, async (t) => {
@@ -646,7 +563,7 @@ test("restore preserves application updates and removed attributes before observ
     document.querySelector("#search").setAttribute("placeholder", "Search new records");
     document.querySelector("#icon").removeAttribute("title");
     document.querySelector("#icon").setAttribute("aria-label", "New application label");
-    // Public popup API, called synchronously to cover a real MutationObserver race.
+    // Translator API, called synchronously to cover a real MutationObserver race.
     globalThis.langfuseZhUI.setEnabled(false);
   });
   await expect(page.locator("#unchanged")).toHaveText("Save");
@@ -716,11 +633,11 @@ for (const unrelated of [
   { url: "https://example.test/dashboard?next=https://cloud.langfuse.com", title: "Customer Portal" },
 ]) {
   test(`non-Langfuse page stays unchanged: ${unrelated.url}`, { timeout: 15000 }, async (t) => {
-    const { page, popup, setEnabled } = await fixture(t, '<nav><a href="/traces">Traces</a><button>Settings</button></nav><label>Email</label><input placeholder="Search..."><h1>Overview</h1>', unrelated);
+    const { page, setEnabled } = await fixture(t, '<nav><a href="/traces">Traces</a><button>Settings</button></nav><label>Email</label><input placeholder="Search..."><h1>Overview</h1>', unrelated);
     const original = await page.locator("body").evaluate((node) => node.innerHTML);
-    await setEnabled(true);
+    const recognized = await setEnabled(true);
+    if (!noTranslator) assert.equal(recognized, false);
     assert.equal(await page.locator("body").evaluate((node) => node.innerHTML), original);
-    if (!noTranslator) await expect(popup.getByRole("status")).toHaveText("当前页面未识别为 Langfuse。");
     await page.locator("nav").evaluate((node) => { node.insertAdjacentHTML("beforeend", "<button>Save</button>"); });
     await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
     assert.equal(await page.locator("nav button").last().textContent(), "Save");
@@ -1097,4 +1014,71 @@ test("command menu translates fixed navigation while preserving same-named entit
   await setEnabled(false);
   await expect(page.locator(".cm-placeholder")).toHaveText("Enter a system message here.");
   await expect(page.locator(".cm-content").first()).toHaveAttribute("aria-placeholder", "Enter a system message here.");
+});
+
+test("missing fixed labels in lazily opened menus translate without touching user data", { timeout: 15000 }, async (t) => {
+  const { page, setEnabled } = await fixture(t, `
+    <nav aria-label="breadcrumb"><a href="/project/fixture/traces">Traces</a></nav>
+    <button aria-label="Annotation Queue">Annotation Queue</button>
+    <div role="dialog"><input placeholder="Search values..." value="Alice"></div>
+    <table><thead><tr><th>Summary</th></tr></thead><tbody><tr><td>Summary</td></tr></tbody></table>`,
+    { url: "https://observability.example.test/project/fixture/traces" });
+  await setEnabled(true);
+  await expect(page.locator("button")).toHaveAttribute("aria-label", "人工标注队列");
+  await expect(page.locator("button")).toHaveText("人工标注队列");
+  await expect(page.locator("input")).toHaveAttribute("placeholder", "搜索选项值…");
+  await expect(page.locator("input")).toHaveValue("Alice");
+  await expect(page.locator("th")).toHaveText("摘要");
+  await expect(page.locator("td")).toHaveText("Summary");
+  await setEnabled(false);
+  await expect(page.locator("button")).toHaveAttribute("aria-label", "Annotation Queue");
+  await expect(page.locator("input")).toHaveAttribute("placeholder", "Search values...");
+  await expect(page.locator("th")).toHaveText("Summary");
+});
+
+test("shared controls translate their hidden action labels without altering business values", { timeout: 15000 }, async (t) => {
+  const { page, setEnabled } = await fixture(t, `
+    <nav aria-label="breadcrumb"><a href="/project/fixture/traces">Traces</a></nav>
+    <button title="Copy code" aria-label="Copy code">Copy code</button>
+    <button aria-label="Open in new tab">Open in new tab</button>
+    <button aria-label="Clear search">Clear search</button>
+    <input placeholder="Search session" value="gpt-4">
+    <div role="dialog"><button>Retry</button><button>Show more</button><button>Show less</button>
+      <button>Annotate session</button><button>Skip to next item</button><button>Send message</button></div>
+    <table><thead><tr><th>Generations</th></tr></thead><tbody><tr><td>Show more</td></tr></tbody></table>`,
+    { url: "https://observability.example.test/project/fixture/sessions" });
+  await setEnabled(true);
+  await expect(page.locator("button").nth(0)).toHaveAttribute("aria-label", "复制代码");
+  await expect(page.locator("button").nth(1)).toHaveAttribute("aria-label", "在新标签页打开");
+  await expect(page.locator("button").nth(2)).toHaveAttribute("aria-label", "清空搜索");
+  await expect(page.locator("input")).toHaveAttribute("placeholder", "搜索会话");
+  await expect(page.locator("input")).toHaveValue("gpt-4");
+  await expect(page.locator("[role=dialog] button")).toHaveText(["重试", "展开更多", "收起", "标注会话", "跳到下一项", "发送消息"]);
+  await expect(page.locator("th")).toHaveText("生成记录");
+  await expect(page.locator("td")).toHaveText("Show more");
+  await setEnabled(false);
+  await expect(page.locator("button").nth(0)).toHaveAttribute("aria-label", "Copy code");
+  await expect(page.locator("input")).toHaveAttribute("placeholder", "Search session");
+});
+
+test("short fixed labels translate in controls while business cells stay English", { timeout: 15000 }, async (t) => {
+  const { page, setEnabled } = await fixture(t, `
+    <nav aria-label="breadcrumb"><a href="/project/fixture/traces">Traces</a></nav>
+    <div role="dialog"><button>Hide</button><button>Show</button><button>Other</button>
+      <button>Use</button><button>Upgrade now</button><button>Ask AI</button>
+      <input placeholder="Select an option" value="Other">
+      <label>Distribution</label><button aria-label="Not available">Not available</button></div>
+    <table><thead><tr><th>Unit</th></tr></thead><tbody><tr><td>Other</td><td>Show</td></tr></tbody></table>`,
+    { url: "https://observability.example.test/project/fixture/dashboards" });
+  await setEnabled(true);
+  await expect(page.locator("[role=dialog] button")).toHaveText(["隐藏", "显示", "其他", "使用", "立即升级", "询问 AI", "不可用"]);
+  await expect(page.locator("input")).toHaveAttribute("placeholder", "选择选项");
+  await expect(page.locator("input")).toHaveValue("Other");
+  await expect(page.locator("label")).toHaveText("分布");
+  await expect(page.locator("[role=dialog] button").last()).toHaveAttribute("aria-label", "不可用");
+  await expect(page.locator("th")).toHaveText("单位");
+  await expect(page.locator("td")).toHaveText(["Other", "Show"]);
+  await setEnabled(false);
+  await expect(page.locator("[role=dialog] button").first()).toHaveText("Hide");
+  await expect(page.locator("input")).toHaveAttribute("placeholder", "Select an option");
 });

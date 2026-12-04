@@ -1,27 +1,45 @@
 "use strict";
 
-async function apply(enabled) {
+(() => {
+  const toggle = document.getElementById("auto-translate");
   const status = document.getElementById("status");
-  try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (!tab?.id || !/^https?:\/\//.test(tab.url || "")) {
-      status.textContent = "请先打开 Langfuse 网页。";
-      return;
-    }
-    await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      files: ["dictionary.js", "translate.js"],
-    });
-    const [{ result }] = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: (enabled) => globalThis.langfuseZhUI.setEnabled(enabled),
-      args: [enabled],
-    });
-    status.textContent = result ? (enabled ? "中文已启用。" : "已恢复英文。") : "当前页面未识别为 Langfuse。";
-  } catch {
-    status.textContent = "未能翻译。请刷新 Langfuse 页面后重试。";
-  }
-}
+  const reload = document.getElementById("reload-extension");
+  const storage = chrome.storage?.local;
+  const upgradeReload = "reload-for-storage-permission";
 
-document.getElementById("translate").addEventListener("click", () => apply(true));
-document.getElementById("restore").addEventListener("click", () => apply(false));
+  reload.addEventListener("click", () => chrome.runtime.reload());
+
+  if (!storage) {
+    status.textContent = "扩展需要重新加载才能使用自动中文。";
+    reload.hidden = false;
+    // An unpacked extension can serve new popup files before its manifest is reloaded.
+    if (!chrome.runtime.getManifest().permissions?.includes("storage") && !localStorage.getItem(upgradeReload)) {
+      localStorage.setItem(upgradeReload, "1");
+      chrome.runtime.reload();
+    }
+    return;
+  }
+
+  storage.get({ autoTranslate: true }).then(({ autoTranslate }) => {
+    localStorage.removeItem(upgradeReload);
+    toggle.checked = autoTranslate;
+    toggle.disabled = false;
+  }, () => {
+    status.textContent = "无法读取自动翻译设置，请重新加载扩展。";
+    reload.hidden = false;
+  });
+
+  toggle.addEventListener("change", async () => {
+    const autoTranslate = toggle.checked;
+    toggle.disabled = true;
+    status.textContent = "";
+    try {
+      await storage.set({ autoTranslate });
+    } catch {
+      toggle.checked = !autoTranslate;
+      status.textContent = "无法保存设置，请重试。";
+    } finally {
+      toggle.disabled = false;
+    }
+  });
+})();

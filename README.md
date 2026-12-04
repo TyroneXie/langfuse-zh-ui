@@ -13,9 +13,11 @@
 1. 将对应版本的 ZIP 安装包解压到一个长期保留的目录。也可以按下方「开发」一节构建安装包。
 2. 打开 `chrome://extensions`（Edge 为 `edge://extensions`），启用「开发者模式」。
 3. 点击「加载已解压的扩展程序」，选择含 `manifest.json` 的目录。
-4. 打开你的 Langfuse 网页，点击浏览器工具栏的扩展按钮，再点「切换为中文」。
+4. 打开或刷新 Langfuse 网页，扩展会自动翻译界面。
 
-点击「恢复英文」即可撤销本页翻译。客户端内跳转后继续生效；**整页刷新、重新打开网页后，需要再次点击启用**。本版本有意使用按次授权的 `activeTab`，不申请所有网站的常驻访问权限。
+工具栏扩展弹窗里的 **「自动中文」默认开启**。关闭后，已打开的 Langfuse 页面会恢复英文，刷新和新开页面也会保持英文。开关状态保存在本机的浏览器配置中，重启浏览器后继续生效。
+
+从旧版升级后，打开工具栏弹窗，扩展会在需要时重新加载。已有的 Langfuse 页面刷新一次即可加载新版脚本。若弹窗显示「重新加载扩展」，可点击该按钮重试。
 
 Codex 等应用内嵌浏览器未验证扩展安装能力，请用 Chrome 或 Edge。Firefox 与 Safari 未测试。
 
@@ -37,7 +39,7 @@ Codex 等应用内嵌浏览器未验证扩展安装能力，请用 Chrome 或 Ed
 
 ## 权限与数据
 
-只有 `activeTab` 和 `scripting` 权限：用户点击扩展后，在当前网页注入本地词典与翻译代码。通过应用路径配合页面标题或 Langfuse 官网链接识别目标页面。不读取密码值、不发送网络请求、不保存页面正文、不上传遥测、不调用外部翻译接口。
+为支持 Langfuse Cloud 和任意域名或 IP 的自建实例，扩展会在符合 Langfuse 路径的 HTTP(S) 页面中检查标题和品牌标识。浏览器可能将该权限显示为「允许在所有站点上使用」。确认是 Langfuse 页面且开关开启后，才会用本地词典翻译界面。`storage` 权限用于保存开关状态。扩展不读取密码值、不发送网络请求、不保存页面正文、不上传遥测、不调用外部翻译接口。
 
 此识别用于避免误用，不是身份认证机制。请在自己的 Langfuse 页面上使用。
 
@@ -54,21 +56,27 @@ npm run build
 
 也可以用已有 Chrome 运行测试：`CHROME_PATH=/path/to/chrome npm test`。
 
-输出目录为 `dist/langfuse-zh-ui/`。ZIP 安装包以扩展版本命名，格式为 `dist/langfuse-zh-ui-<版本>.zip`。包中只有扩展文件、README 和许可证。
+日常改动使用 `npm run build`：只更新 `dist/langfuse-zh-ui/`，不生成 ZIP、不改版本号。本机 Edge 直接加载这个目录，改完点「重新加载」即可。
+
+只有明确发布时才运行 `npm run release`：版本号递增一位，构建并生成 `dist/langfuse-zh-ui-<版本>.zip`。包中只有扩展文件、README 和许可证。不要为日常改动反复打包或一次跳过多个版本。
 
 补译请编辑 `extension/dictionary.js`。只添加真实界面文案，避免添加用户提示词或回复样例。修改元素选择范围时，应补充「同样的英文出现在用户数据中仍保持原文」的测试。
 
 ## 社区方案调研
 
-核查日期：2026-10-29。
+核查日期：2026-12-04。
+
+结论：Langfuse 官方目前仍只提供英文 UI，没有可直接安装的语言包。维护者在 2024–2026 年的多条 issue、PR 和 discussion 中明确暂不支持应用内 i18n，建议用户使用浏览器翻译。因此，要获得“全量中文”只能选择社区自建分支，或接受浏览器扩展的局部汉化。
 
 | 方案 | 核查结果 |
 | --- | --- |
+| [Langfuse 官方 i18n 能力](https://github.com/langfuse/langfuse/blob/main/web/next.config.mjs) | `locales: ["en"]`，没有语言包或 i18n 依赖。多个官方 i18n PR（例如 [#9676](https://github.com/langfuse/langfuse/pull/9676)、[#14236](https://github.com/langfuse/langfuse/pull/14236)）已被关闭。 |
+| [yaxzh/langfuse-zh](https://github.com/yaxzh/langfuse-zh) | 原生简体中文社区分支，基于 Langfuse 4.30.0。en/zh-CN 各 5538 条本地化 key，无缺失或空值；有登录/个人资料语言切换和社区 Docker 镜像（`4.30.0-zh.1`）。这是目前最接近完整汉化、可直接部署的方案，但版本比当前 Langfuse 落后较多，升级需要自行 rebase 并重新构建镜像。 |
 | [leon30083/langfuse-zh](https://github.com/leon30083/langfuse-zh) | 浏览器汉化插件。最后代码推送为 2025-11-28；manifest 有乱码，默认地址规则未覆盖通用登录页，无发布包。 |
-| [yaxzh/langfuse-zh](https://github.com/yaxzh/langfuse-zh) | 原生简体中文社区分支，README 标明基于 4.30.0，提供社区 Docker 镜像。 |
-| [Micdiane 的导航汉化分支](https://github.com/Micdiane/langfuse/tree/feat/i18n-navigation-zh-cn) | 2026-10-26 增加导航层中文和语言选择；提交说明明确不覆盖导航之外的界面。 |
+| [icarushuang02/langfuseCN](https://github.com/icarushuang02/langfuseCN) | 扩展词典较大（约 6194 条精确匹配 + 237 条正则），但词典头部标注基于 3.227.0，README 主要覆盖提示词与试验场。 |
+| [Micdiane 的导航汉化分支](https://github.com/Micdiane/langfuse/tree/feat/i18n-navigation-zh-cn) | 2026-10-26 增加导航层中文和语言选择；作者明确说明不覆盖导航之外的界面。 |
 
-本项目从零实现，只参考上述方案的公开说明来比较交付形式，不复制其代码或词典。Langfuse 名称与商标属于原权利人。
+取舍建议：如果可以接受旧版本，优先使用 `yaxzh/langfuse-zh`，它的中文覆盖最完整且有现成镜像；如果必须跟随当前 Langfuse 版本，只能使用浏览器扩展方案，本项目的目标是在不改动服务器的前提下尽量补齐固定界面文案。本项目从零实现，只参考上述方案的公开说明来比较交付形式，不复制其代码或词典。Langfuse 名称与商标属于原权利人。
 
 ## License
 
