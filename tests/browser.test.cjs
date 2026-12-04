@@ -1082,3 +1082,51 @@ test("short fixed labels translate in controls while business cells stay English
   await expect(page.locator("[role=dialog] button").first()).toHaveText("Hide");
   await expect(page.locator("input")).toHaveAttribute("placeholder", "Select an option");
 });
+
+test("experiment and usage screenshots localize fixed labels but preserve names and data", { timeout: 15000 }, async (t) => {
+  const { page, setEnabled } = await fixture(t, `
+    <nav aria-label="breadcrumb"><a href="/project/fixture/experiments">Experiments</a></nav>
+    <main>
+      <input placeholder="Search experiments..." value="verification-smoke">
+      <div role="tablist"><div role="tab">Baseline</div><div role="tab">Compare</div></div>
+      <div class="cm-editor"><div class="cm-content" data-language="json" translate="no">{"app_id":"41260917"}</div></div>
+      <div role="menu"><div role="menuitemcheckbox">Show only active</div></div>
+      <p>No active filters.</p>
+      <div cmdk-root><div cmdk-item data-value="scores">Scores</div><div cmdk-item data-value="base">Base Metrics</div>
+        <div cmdk-item data-value="cost">Cost ($)</div><div cmdk-item data-value="latency">Latency (ms)</div></div>
+      <table><thead><tr><th>Item Count</th><th>Error Count</th></tr></thead><tbody><tr><td>submission_accepted</td><td>verification_json_delivered</td></tr></tbody></table>
+    </main>`,
+    { url: "https://observability.example.test/project/fixture/experiments" });
+  await setEnabled(true);
+  await expect(page.locator("input")).toHaveAttribute("placeholder", "搜索实验…");
+  await expect(page.locator("input")).toHaveValue("verification-smoke");
+  await expect(page.locator('[role="tab"]')).toHaveText(["基线", "比较"]);
+  await expect(page.locator('[role="menuitemcheckbox"]')).toHaveText("仅显示启用项");
+  await expect(page.locator("p")).toHaveText("暂无生效的筛选条件");
+  await expect(page.locator("[cmdk-item]")).toHaveText(["评分", "基础指标", "费用（美元）", "耗时（毫秒）"]);
+  await expect(page.locator("th")).toHaveText(["条目数", "错误数"]);
+  await expect(page.locator("td")).toHaveText(["submission_accepted", "verification_json_delivered"]);
+  await expect(page.locator(".cm-content")).toHaveText('{"app_id":"41260917"}');
+  await setEnabled(false);
+  await expect(page.locator('[role="tab"]').first()).toHaveText("Baseline");
+});
+
+test("usage settings localize chart controls and keep user data unchanged", { timeout: 15000 }, async (t) => {
+  const { page, setEnabled } = await fixture(t, `
+    <nav aria-label="breadcrumb"><a href="/organization/fixture/settings/usage">Usage</a></nav>
+    <main><h3>Usage breakdown</h3>
+      <div role="tablist"><div role="tab">By project</div><div role="tab">By type</div></div>
+      <p>Usage is recorded from <span>2026-11-26</span> (UTC).</p>
+      <p>43,088 <span>units, daily buckets (UTC)</span></p>
+      <table><thead><tr><th>Project</th></tr></thead><tbody><tr><td>zhiqin</td></tr></tbody></table>
+    </main>`,
+    { url: "https://observability.example.test/organization/fixture/settings/usage" });
+  await setEnabled(true);
+  await expect(page.locator("h3")).toHaveText("用量明细");
+  await expect(page.locator('[role="tab"]')).toHaveText(["按项目", "按类型"]);
+  await expect(page.locator("main p").first()).toHaveText(/用量记录起始时间：\s*2026-11-26 \(UTC\)\./);
+  await expect(page.locator("main p").nth(1)).toContainText("个单位，按天统计（UTC）");
+  await expect(page.locator("td")).toHaveText("zhiqin");
+  await setEnabled(false);
+  await expect(page.locator("h3")).toHaveText("Usage breakdown");
+});

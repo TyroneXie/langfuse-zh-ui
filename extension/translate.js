@@ -165,6 +165,17 @@
     "On self-hosted Langfuse, the AI Gateway runs as a separate service. Deploy it next to your Langfuse instance to configure provider connections, models and gateway keys.",
   ]);
   const scoresAnalytics = /^\/project\/[^/]+\/scores\/analytics\/?$/;
+  const experimentsRoute = /^\/project\/[^/]+\/experiments(?:\/.*)?\/?$/;
+  const usageRoute = /^\/(?:organization|project)\/[^/]+\/settings\/usage\/?$/;
+  const experimentCopy = new Set([
+    'Scores', 'Base Metrics', 'Cost ($)', 'Latency (ms)', 'Item Count', 'Error Count',
+    'No scores selected', 'Loading scores…', 'No active filters.', 'SUMMARY · this page (', ' items)',
+    'Show only active', 'Baseline', 'Compare', 'Search experiments...',
+  ]);
+  const usageCopy = new Set([
+    'Usage breakdown', 'By project', 'By type', 'Usage is recorded from',
+    'units, daily buckets (UTC)',
+  ]);
   const analyticsHeadings = ["Select a Score", "No Scores Available", "Error Loading Scores"];
   const versionLinks = new Set([
     'https://github.com/langfuse/langfuse/releases', 'https://langfuse.com/changelog',
@@ -422,6 +433,12 @@
     if (modelSettingsRoute.test(location.pathname) && (element.matches('p.text-sm') ||
       ['Organization models apply to all projects in', 'when no project model matches.', 'Ask an organization owner or admin to change them.'].includes(label))) return true;
     if (/^\/project\/[^/]+\/(?:evals|evaluators)(?:\/|$)/.test(location.pathname) && element.matches('.max-w-5xl .text-muted-foreground.text-base')) return true;
+    if (experimentsRoute.test(location.pathname) && experimentCopy.has(label)) {
+      return element.matches('button,label,th,h1,h2,h3,h4,h5,h6,[role="columnheader"],[role="tab"],[role="menuitem"],[role="menuitemcheckbox"],[role="checkbox"],[role="combobox"],input[placeholder],div,span,p');
+    }
+    if (usageRoute.test(location.pathname) && usageCopy.has(label)) {
+      return element.matches('button,label,th,h1,h2,h3,h4,h5,h6,[role="columnheader"],[role="tab"],div,span,p');
+    }
     if (label === 'No experiments in view' || label === 'No values for these experiments') {
       return /^\/project\/[^/]+\/experiments\/?$/.test(location.pathname) &&
         element.matches('div.h-full.justify-center.text-sm');
